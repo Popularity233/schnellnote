@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">随记清单</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#777777</item>
+        <item name="android:windowBackground">@color/initial</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="initial">#F2F2F2</color>
+    <color name="icon_base">#101010</color>
+</resources>

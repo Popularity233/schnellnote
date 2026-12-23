@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">便签清单</string>
+    <string name="widget_description">查看一张便签的清点进度，轻点卡片继续清点。</string>
+    <string name="widget_choose">选择便签</string>
+    <string name="widget_switch">切换</string>
+    <string name="widget_next">查看下一页，目前是第 %1$d 页，共 %2$d 页</string>
+    <string name="widget_hidden">解锁后打开便签查看详情</string>
+    <string name="widget_private">清点进度</string>
+    <string name="widget_empty">打开应用创建便签，再点「切换」选择</string>
+    <string name="widget_removed">轻点「切换」重新选择便签</string>
+    <string name="widget_no_items">还没有子项</string>
+    <string name="widget_home_hint">这张便签的标题和物品将显示在桌面上。</string>
+    <string name="widget_private_hint">这张卡片只显示已完成的子项数和总数。</string>
+    <string name="widget_picker_empty">还没有便签。可以先添加卡片，创建便签后再点「切换」。</string>
+    <string name="widget_add_empty">添加空卡片</string>
+    <string name="widget_read_error">暂时无法读取便签，请稍后重试。</string>
+    <string name="widget_done">已完成</string>
+    <string name="widget_pending">待办</string>
+</resources>
