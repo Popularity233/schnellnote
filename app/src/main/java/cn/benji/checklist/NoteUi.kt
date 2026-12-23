@@ -46,6 +46,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,6 +55,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +70,7 @@ fun NoteUi(
     animate: Boolean,
     onSave: (Note) -> Unit,
     onProgress: (Note) -> Unit,
+    onSaveRound: () -> Unit,
     onReset: () -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit,
@@ -98,7 +103,7 @@ fun NoteUi(
             BackHandler(onBack = onBack)
             UseSheet(note, null, initialGroup, initialItem, animate, onBack, onTheme,
                 onEdit = { editing = true }, onHistory = { history = true },
-                onProgress = onProgress, onReset = onReset)
+                onProgress = onProgress, onSaveRound = onSaveRound, onReset = onReset)
         }
     }
 }
@@ -189,12 +194,15 @@ private fun UseSheet(
     onEdit: () -> Unit = {},
     onHistory: () -> Unit = {},
     onProgress: (Note) -> Unit = {},
+    onSaveRound: () -> Unit = {},
     onReset: () -> Unit = {}
 ) {
     val s = LocalStyle.current
     val readOnly = snapshotTime != null
     val latestNote by rememberUpdatedState(note)
     var collapsed by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var justSaved by remember(note) { mutableStateOf(false) }
+    LaunchedEffect(justSaved) { if (justSaved) { delay(1800); justSaved = false } }
     var askReset by rememberSaveable { mutableStateOf(false) }
     var focused by rememberSaveable { mutableStateOf(initialItem >= 0 && initialGroup >= 0) }
     val initialIndex = if (focused && initialGroup in note.groups.indices) {
@@ -210,7 +218,11 @@ private fun UseSheet(
                 Icon(if (s.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                     "切换明暗模式", Modifier.size(21.dp), tint = s.ink)
             }
-            if (!readOnly) Action("编辑", Icons.Outlined.Edit, compact = true, click = onEdit)
+            if (!readOnly) {
+                Action("使用历史", Icons.Outlined.History, compact = true, click = onHistory)
+                Spacer(Modifier.width(7.dp))
+                Action("编辑", Icons.Outlined.Edit, compact = true, click = onEdit)
+            }
         }
         LazyColumn(
             state = scroll, modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -253,14 +265,18 @@ private fun UseSheet(
         if (!readOnly) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Action("使用历史", Icons.Outlined.History, Modifier.weight(1f), click = onHistory)
-                Action("重置便签", Icons.Default.RestartAlt, Modifier.weight(1f), primary = true) { askReset = true }
+                Action("重置进度", Icons.Default.RestartAlt, Modifier.weight(1f)) { askReset = true }
+                Action(if (justSaved) "已存入历史" else "保存本轮",
+                    if (justSaved) Icons.Default.Check else Icons.Outlined.Save,
+                    Modifier.weight(1f), primary = true) {
+                    if (!justSaved) { onSaveRound(); justSaved = true }
+                }
             }
         }
     }
     if (askReset) Ask(
-        "开始新一轮？", "本轮完整内容将保存到使用历史。保留最新的分组、物品和目标数量，所有已办数量归零。",
-        "保存并重置", { askReset = false }
+        "重置本轮进度？", "已办数量将全部归零，分组、目标数量和单位会保留。重置不会新增历史记录。想保留本轮进度，请先点「保存本轮」。",
+        "确认重置", { askReset = false }
     ) {
         askReset = false
         collapsed = intArrayOf()
@@ -277,7 +293,7 @@ private fun Records(title: String, records: List<Record>, back: () -> Unit, open
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Text(title, color = s.sub, fontSize = s.size, fontWeight = FontWeight.Bold) }
             if (records.isEmpty()) item {
-                Text("重置便签后，可在这里查看每一轮的完整记录。", Modifier.fillMaxWidth()
+                Text("点击「保存本轮」后，可以在这里回看当时的清单和数量。", Modifier.fillMaxWidth()
                     .background(s.tile, RoundedCornerShape(s.radius)).padding(16.dp), color = s.sub)
             }
             items(records, key = { it.id }) { record ->
@@ -297,13 +313,13 @@ private fun Records(title: String, records: List<Record>, back: () -> Unit, open
 }
 
 @Composable
-private fun Step(add: Boolean, enabled: Boolean, label: String, step: () -> Unit) {
+private fun Step(add: Boolean, enabled: Boolean, item: Item, step: () -> Unit) {
     val s = LocalStyle.current
     val latest by rememberUpdatedState(step)
-    val intent = if (add) "加一" else "减一"
+    val intent = (if (add) "加" else "减") + if (item.unit.isEmpty() && item.stepText == "1") "一" else item.stepText + item.suffix
     Box(
         Modifier.size(44.dp).semantics {
-            contentDescription = "$label$intent"
+            contentDescription = "${item.name}$intent"
             role = Role.Button
             if (!enabled) disabled()
             onClick { if (enabled) latest(); enabled }
@@ -341,7 +357,10 @@ private fun CheckLine(
 ) {
     val s = LocalStyle.current
     val shape = RoundedCornerShape(s.radius + 2.dp)
-    var input by remember { mutableStateOf<String?>(null) }
+    var input by remember { mutableStateOf<TextFieldValue?>(null) }
+    fun openInput() {
+        input = TextFieldValue(item.amountText, TextRange(0, item.amountText.length))
+    }
     val checked = item.done
     val labelControl = if (readOnly) Modifier else Modifier.toggleable(
         value = checked, role = Role.Checkbox, onValueChange = { change { it.toggle() } }
@@ -363,37 +382,44 @@ private fun CheckLine(
         Box(contentAlignment = Alignment.Center) {
             if (!readOnly) Box(Modifier.matchParentSize().padding(vertical = 4.dp).background(s.well, shape))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!readOnly) Step(false, item.amount > 0, item.name) { change { it.change(it.amount - 1) } }
+                if (!readOnly) Step(false, item.amount > Quantity.ZERO, item) { change { it.step(false) } }
                 val edit = if (readOnly) Modifier else Modifier.clickable(
-                    role = Role.Button, onClickLabel = "输入已办数量", onClick = { input = item.amount.toString() })
-                Row(Modifier.widthIn(min = 43.dp).heightIn(min = 44.dp).then(edit)
+                    role = Role.Button, onClickLabel = "输入已办数量", onClick = { openInput() })
+                Row(Modifier.weight(1f, fill = false).widthIn(min = 43.dp).heightIn(min = 44.dp).then(edit)
                     .clearAndSetSemantics {
-                        contentDescription = "已办 ${item.amount}，目标 ${item.target}"
+                        contentDescription = item.spokenProgress
                         if (!readOnly) {
                             role = Role.Button
-                            onClick("修改已办数量") { input = item.amount.toString(); true }
+                            onClick("修改已办数量") { openInput(); true }
                         }
                     }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    val actual: @Composable (Int) -> Unit = { n ->
-                        Text(n.toString(), color = s.ink, fontWeight = FontWeight.Bold,
-                            fontSize = (s.size.value + 2).sp, fontStyle = FontStyle.Italic)
+                    val wide = item.progressText.length > 14 || LocalDensity.current.fontScale > 1.5f
+                    if (wide) {
+                        Text(item.progressText, color = s.ink, fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp, textAlign = TextAlign.Center)
+                    } else {
+                        val actual: @Composable (Quantity) -> Unit = { n ->
+                            Text(n.toString(), color = s.ink, fontWeight = FontWeight.Bold,
+                                fontSize = (s.size.value + 2).sp, fontStyle = FontStyle.Italic)
+                        }
+                        if (animate) AnimatedContent(targetState = item.amount, transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            slideInVertically(tween(155)) { it * dir } togetherWith
+                                slideOutVertically(tween(155)) { -it * dir }
+                        }, label = "已办数量") { actual(it) } else actual(item.amount)
+                        Text("/${item.targetText}${item.suffix}", color = s.sub, fontSize = 14.sp)
                     }
-                    if (animate) AnimatedContent(targetState = item.amount, transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        slideInVertically(tween(155)) { it * dir } togetherWith
-                            slideOutVertically(tween(155)) { -it * dir }
-                    }, label = "已办数量") { actual(it) } else actual(item.amount)
-                    Text("/${item.target}", color = s.sub, fontSize = 13.sp)
                 }
-                if (!readOnly) Step(true, !item.done, item.name) { change { it.change(it.amount + 1) } }
+                if (!readOnly) Step(true, !item.done, item) { change { it.step(true) } }
             }
         }
     }
     val scale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth().background(
         if (highlight) s.accent.copy(alpha = .15f) else Color.Transparent, shape)) {
-        val stack = !readOnly && (maxWidth < 246.dp || scale > 1.35f ||
-            (maxWidth < 290.dp && (scale > 1.14f || item.target > 99)))
+        val chars = item.progressText.length + item.unit.count { it.code > 127 }
+        val needed = (if (readOnly) 116 else 202) + (chars * 10 * scale).toInt()
+        val stack = maxWidth < needed.dp || scale > 1.35f
         if (stack) {
             Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalAlignment = Alignment.End) {
                 label(Modifier.fillMaxWidth())
@@ -407,32 +433,50 @@ private fun CheckLine(
         }
     }
     input?.let { value ->
-        val amount = value.toIntOrNull()?.takeIf { it in 0..item.target }
+        val amount = Quantity.parse(value.text)?.takeIf { it <= item.target }
         val submit: () -> Unit = {
             if (amount != null) {
                 input = null
                 change { it.change(amount) }
             }
         }
-        AlertDialog(
-            onDismissRequest = { input = null }, containerColor = s.tile,
-            shape = RoundedCornerShape(s.radius + 10.dp),
-            title = { Text(item.name, color = s.ink, fontSize = s.size) },
-            text = {
-                OutlinedTextField(value, { if (it.length <= 3 && it.all(Char::isDigit)) input = it },
-                    singleLine = true, isError = amount == null, label = { Text("已办数量（0–${item.target}）") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }))
-            },
-            confirmButton = { TextButton(onClick = submit, enabled = amount != null) { Text("确定") } },
-            dismissButton = { TextButton(onClick = { input = null }) { Text("取消") } }
-        )
+        Dialog(onDismissRequest = { input = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            val request = remember { FocusRequester() }
+            LaunchedEffect(Unit) { request.requestFocus() }
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp).imePadding()
+                .widthIn(max = 360.dp).fillMaxWidth()
+                .background(s.tile, RoundedCornerShape(s.radius + 10.dp))
+                .verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text(item.name, color = s.ink, fontSize = s.size, fontWeight = FontWeight.Bold, maxLines = 2)
+                Text("已办数量", color = s.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                Row(Modifier.fillMaxWidth().background(s.well, shape).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(value, { if (it.text.length <= 16) input = it },
+                        modifier = Modifier.weight(1f).focusRequester(request)
+                            .semantics { contentDescription = "已办数量" }.padding(vertical = 12.dp),
+                        singleLine = true, cursorBrush = SolidColor(s.accent),
+                        textStyle = TextStyle(color = s.ink, fontFamily = s.family,
+                            fontWeight = FontWeight.Bold, fontSize = 21.sp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }))
+                    if (item.unit.isNotEmpty()) Text(item.unit, color = s.sub, fontSize = s.size)
+                }
+                Text("0 – ${item.targetText}${item.suffix}，最多三位小数",
+                    color = if (amount == null && value.text.isNotEmpty()) MaterialTheme.colorScheme.error else s.sub,
+                    fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { input = null }) { Text("取消", color = s.sub) }
+                    TextButton(onClick = submit, enabled = amount != null) { Text("确定") }
+                }
+            }
+        }
     }
 }
 
 private class EditItem(val initial: Item = Item()) {
     var name by mutableStateOf(initial.name)
-    var target by mutableStateOf(initial.target.toString())
+    var target by mutableStateOf(initial.targetText)
+    var unit by mutableStateOf(initial.unit)
     val focus = FocusRequester()
 }
 
@@ -458,8 +502,9 @@ private class EditDraft(note: Note) {
                     for (group in d.groups) {
                         add(group.name); add(group.rows.size)
                         for (row in group.rows) {
-                            add(row.name); add(row.target)
-                            add(row.initial.target); add(row.initial.amount); add(row.initial.previous)
+                            add(row.name); add(row.target); add(row.unit)
+                            add(row.initial.target.milli); add(row.initial.amount.milli); add(row.initial.previous.milli)
+                            add(row.initial.unit)
                         }
                     }
                 }
@@ -475,8 +520,10 @@ private class EditDraft(note: Note) {
                     repeat(number()) {
                         val name = text()
                         val target = text()
-                        val row = EditItem(Item(name, number(), number(), number()))
+                        val unit = text()
+                        val row = EditItem(Item(name, Quantity(number()), Quantity(number()), Quantity(number()), text()))
                         row.target = target
+                        row.unit = unit
                         group.rows.add(row)
                     }
                     d.groups.add(group)
@@ -490,7 +537,7 @@ private class EditDraft(note: Note) {
 @Composable
 private fun EditField(
     value: String, label: String, modifier: Modifier = Modifier,
-    max: Int, numeric: Boolean = false, bold: Boolean = false, nested: Boolean = false,
+    max: Int, bold: Boolean = false, nested: Boolean = false,
     next: (() -> Unit)? = null, changed: (String) -> Unit
 ) {
     val s = LocalStyle.current
@@ -498,24 +545,24 @@ private fun EditField(
     val style = TextStyle(
         color = s.ink, fontFamily = s.family, fontSize = s.size,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        textAlign = if (numeric) TextAlign.Center else TextAlign.Start
+        textAlign = TextAlign.Start
     )
     BasicTextField(
         value = value,
         onValueChange = {
-            if ((it.length <= max || it.length < value.length) && (!numeric || it.all(Char::isDigit))) changed(it)
+            if (it.length <= max || it.length < value.length) changed(it)
         },
         modifier = modifier.background(if (nested) s.well else s.tile, shape)
             .heightIn(min = 44.dp).semantics { contentDescription = label },
         textStyle = style, singleLine = true, cursorBrush = SolidColor(s.accent),
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+            keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Next
         ),
         keyboardActions = if (next == null) KeyboardActions() else KeyboardActions(onNext = { next() }),
         decorationBox = { inner ->
-            Box(Modifier.padding(horizontal = if (numeric) 4.dp else 9.dp, vertical = 8.dp),
-                contentAlignment = if (numeric) Alignment.Center else Alignment.CenterStart) {
+            Box(Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(label, style = style, color = s.sub, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 inner()
@@ -600,17 +647,17 @@ private fun NoteEditor(note: Note, delete: () -> Unit, cancel: () -> Unit, save:
             val items = mutableListOf<Item>()
             for ((i, row) in group.rows.withIndex()) {
                 if (row.name.isBlank()) {
-                    if (row.initial.name.isBlank() && row.target == "1") continue
+                    if (row.initial.name.isBlank() && row.target == "1" && row.unit.isEmpty()) continue
                     error = "请填写第 ${g + 1} 组第 ${i + 1} 个子项的名称"
                     pending = row.focus
                     return
                 }
-                val target = row.target.toIntOrNull()
-                if (target == null || target !in 1..999) {
-                    error = "「${row.name}」的目标数量应为 1 到 999 的整数"
+                val target = Quantity.parse(row.target)
+                if (target == null || target == Quantity.ZERO) {
+                    error = "「${row.name}」的目标应在 0.001 到 999999.999 之间，最多三位小数"
                     return
                 }
-                items.add(row.initial.retarget(target).copy(name = row.name.trim()))
+                items.add(row.initial.retarget(target).copy(name = row.name.trim(), unit = row.unit))
             }
             if (items.isNotEmpty()) groups.add(Group(group.name.trim().ifEmpty { "清单" }, items))
         }
@@ -645,7 +692,7 @@ private fun NoteEditor(note: Note, delete: () -> Unit, cancel: () -> Unit, save:
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             EditField(group.name, "分组名称", Modifier.weight(1f).focusRequester(group.focus),
                                 20, bold = true) { group.name = it; edited() }
-                            Text("目标数量", Modifier.width(66.dp), fontSize = 12.sp, maxLines = 1,
+                            Text("目标数量  ·  单位", Modifier.width(139.dp), fontSize = 12.sp, maxLines = 1,
                                 textAlign = TextAlign.Center, color = s.sub)
                             EditMenu("分组操作", g > 0, g < d.groups.lastIndex, move = {
                                 d.groups.add(g + it, d.groups.removeAt(g)); edited()
@@ -668,8 +715,11 @@ private fun NoteEditor(note: Note, delete: () -> Unit, cancel: () -> Unit, save:
                                     EditField(row.name, "物品名称", Modifier.weight(1f).focusRequester(row.focus), 30,
                                         nested = true, next = next) { row.name = it; edited() }
                                     Spacer(Modifier.width(6.dp))
-                                    EditField(row.target, "目标", Modifier.width(66.dp), 3,
-                                        numeric = true, nested = true, next = next) { row.target = it; edited() }
+                                    TargetInput(row.target, row.unit, next) { target, unit ->
+                                        row.target = target
+                                        row.unit = unit
+                                        edited()
+                                    }
                                     EditMenu("子项操作", i > 0, i < group.rows.lastIndex, move = {
                                         group.rows.add(i + it, group.rows.removeAt(i)); edited()
                                     }) {
@@ -715,3 +765,4 @@ private fun NoteEditor(note: Note, delete: () -> Unit, cancel: () -> Unit, save:
         }
     }
 }
+

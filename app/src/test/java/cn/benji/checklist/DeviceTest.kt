@@ -13,7 +13,7 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk=[34],qualifiers="zh-rCN-w360dp-h800dp-xhdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
 class DeviceTest {
-    @Test fun resetIsTransactionalAndFirstRunIsOneTime(){
+    @Test fun savingAndResettingAreIndependentAndFirstRunIsOneTime(){
         val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),Store::class.java)
             .allowMainThreadQueries().build()
         try{
@@ -21,12 +21,16 @@ class DeviceTest {
             dao.initial()
             val first=dao.notes().single()
             val item=first.items.first()
-            assertEquals(4,item.amount)
+            assertEquals("4", item.amountText)
             val completed=first.copy(groups=first.groups.map{g->g.copy(items=g.items.map{it.change(it.target)})})
             dao.save(completed.asRow())
             assertTrue(dao.notes().single().finished)
             val r=Record(21L,100L,completed)
-            dao.restart(r,completed.reset())
+            dao.insert(r.asRow())
+            assertTrue(dao.notes().single().finished)
+            assertEquals(1,dao.records(first.id).size)
+            dao.save(completed.reset().asRow())
+            assertEquals(1,dao.records(first.id).size)
             assertEquals(0,dao.notes().single().done)
             assertEquals(completed,dao.records(first.id).single().note)
             val payload=encodeArchive(dao.archive())

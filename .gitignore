@@ -10,3 +10,14 @@ local.properties
 *.jks
 *.keystore
 *.sprint
+.env*
+work/
+outputs/
+design/node_modules/
+design/screenshots/
+design/test-results/
+posters/node_modules/
+posters/.venv/
+posters/build/
+posters/share.local.txt
+posters/*.log

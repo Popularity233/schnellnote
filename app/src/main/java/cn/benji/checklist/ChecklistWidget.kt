@@ -124,15 +124,28 @@ class ChecklistWidget : AppWidgetProvider() {
             // Use the smaller host-provided height, allowing for the header,
             // progress bar, padding and the system's preferred type size.
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
-            val rowHeight = (23 * app.resources.configuration.fontScale).roundToInt().coerceAtLeast(22)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220)
+            val scale = app.resources.configuration.fontScale
+            // Reserve space for the icon, margins, paging button and a readable name.
+            // All pages share a row height so moving between pages never skips an item.
+            val countWidth = width - 65 - (if (items.size > 1) 40 else 0) - (42 * scale)
+            val stacked = items.any { item ->
+                val text = item.progressText
+                val estimatedWidth = text.length * 9 + text.count { it.code > 127 } * 5
+                (text.length > 5 || item.unit.isNotEmpty()) && estimatedWidth * scale > countWidth
+            }
+            val rowHeight = ((if (stacked) 43 else 23) * scale).roundToInt().coerceAtLeast(
+                if (stacked) 38 else 22)
             val rows = ((height - 61) / rowHeight).coerceIn(1, 8)
             val pages = (items.size + rows - 1) / rows
             val current = page.coerceIn(0, pages - 1)
             val first = current * rows
             for (item in items.subList(first, minOf(first + rows, items.size))) {
-                val row = RemoteViews(app.packageName, R.layout.widget_item)
+                val row = RemoteViews(app.packageName,
+                    if (stacked) R.layout.widget_item_stacked else R.layout.widget_item)
                 row.setTextViewText(R.id.widget_item_name, item.name.take(100))
-                row.setTextViewText(R.id.widget_item_count, "${item.amount}/${item.target}")
+                row.setTextViewText(R.id.widget_item_count, item.progressText)
+                row.setContentDescription(R.id.widget_item_count, item.spokenProgress)
                 row.setImageViewResource(R.id.widget_done,
                     if (item.done) R.drawable.widget_checked else R.drawable.widget_unchecked)
                 row.setContentDescription(R.id.widget_done, app.getString(

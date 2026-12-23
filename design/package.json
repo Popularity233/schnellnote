@@ -1,0 +1,17 @@
+{
+  "name": "sprint-design-checks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "电子便签离线原型的交互与布局检查",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/flow.cjs tests/themes.cjs tests/search.cjs tests/settings.cjs",
+    "preview": "node tests/preview.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0"
+  }
+}

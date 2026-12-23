@@ -114,14 +114,16 @@ class NotesModel(app:Application,private val handle:SavedStateHandle):AndroidVie
         persist(true){save(data.asRow())}
         if(isNew&&options.prefs.logRecent)update(options.copy(recent=(listOf(data.id)+options.recent).distinct().take(8)))
     }
-    fun restart(){
-        val now=System.currentTimeMillis()
-        val note=notes.firstOrNull { it.id==active }?:return
-        val snapshot=Record(newId(),now,note)
-        val next=note.reset(now)
-        records=listOf(snapshot)+records
-        notes=listOf(next)+notes.filterNot { it.id==next.id }
-        persist(true){restart(snapshot,next)}
+    // A snapshot is independent of the autosaved working copy.
+    fun saveRound() {
+        val note = notes.firstOrNull { it.id == active } ?: return
+        val record = Record(newId(), System.currentTimeMillis(), note)
+        records = listOf(record) + records
+        persist { insert(record.asRow()) }
+    }
+    fun resetProgress() {
+        val note = notes.firstOrNull { it.id == active } ?: return
+        save(note.reset())
     }
     fun delete(){
         val key=active?:return
@@ -200,7 +202,7 @@ internal fun AppContent(model:NotesModel) {
         val blank=remember { Note() }
         val note=if(active==0L)blank else model.notes.firstOrNull { it.id==active }
         if(note!=null) NoteUi(note,model.records,model.groupIndex,model.itemIndex,prefs.animate,
-            model::save,model::save,model::restart,model::delete,model::close,
+            model::save,model::save,model::saveRound,model::resetProgress,model::delete,model::close,
             {model.preferences(prefs.copy(mode=if(s.dark)1 else 2))})
     }
 }

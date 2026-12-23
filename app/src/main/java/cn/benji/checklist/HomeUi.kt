@@ -646,8 +646,9 @@ private fun FoundRow(term: String, section: Int, hit: SearchHit, modifier: Modif
     val s = LocalStyle.current
     val note = hit.note
     val line = note.groups.getOrNull(hit.group)?.items?.getOrNull(hit.index)
-    val a = line?.amount ?: note.done
-    val b = line?.target ?: note.total
+    val amount = line?.amountText ?: note.done.toString()
+    val progress = line?.progressText ?: "${note.done}/${note.total}"
+    val complete = line?.done ?: note.finished
     val highlight = SpanStyle(background = s.accent.copy(alpha = .15f),
         fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
     val value = buildAnnotatedString {
@@ -662,26 +663,41 @@ private fun FoundRow(term: String, section: Int, hit: SearchHit, modifier: Modif
     }
     Column(modifier) {
         if (divided) HorizontalDivider(color = s.line)
-        Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Box(Modifier.size(37.dp).background(s.well, RoundedCornerShape(s.radius)),
-                contentAlignment = Alignment.Center) {
-                Mark(glyphFor(note.icon), s.ink, 21)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Give long measurements the full text column instead of squeezing the item name.
+            val scale = LocalDensity.current.fontScale
+            val compact = maxWidth < 294.dp || scale > 1.2f
+            val stacked = progress.length * scale > (if (compact) 6f else 10f) ||
+                (compact && !line?.unit.isNullOrBlank())
+            val progressLabel: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (complete) Mark(Glyph.Check, s.accent, 15)
+                    Text(buildAnnotatedString {
+                        append(progress)
+                        addStyle(SpanStyle(color = s.ink, fontWeight = FontWeight.Bold,
+                            fontSize = if (stacked) 16.sp else 18.sp), 0, amount.length)
+                    }, modifier = if (line == null) Modifier else Modifier.semantics {
+                        contentDescription = line.spokenProgress
+                    }, color = s.sub, fontWeight = FontWeight.SemiBold, fontSize = if (stacked) 14.sp else 12.sp,
+                        fontStyle = FontStyle.Italic, lineHeight = 21.sp)
+                }
             }
-            Column(Modifier.weight(1f)) {
-                Text(value, color = s.ink, fontSize = (s.size.value - 1).sp, fontWeight = FontWeight.Medium,
-                    lineHeight = s.size * 1.32f)
-                if (section != 0) Text(note.title, Modifier.padding(top = 3.dp), s.sub, 12.sp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box(Modifier.size(37.dp).background(s.well, RoundedCornerShape(s.radius)),
+                    contentAlignment = Alignment.Center) {
+                    Mark(glyphFor(note.icon), s.ink, 21)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(value, color = s.ink, fontSize = (s.size.value - 1).sp, fontWeight = FontWeight.Medium,
+                        lineHeight = s.size * 1.32f)
+                    if (section != 0) Text(note.title, Modifier.padding(top = 3.dp), s.sub, 12.sp)
+                    if (stacked) progressLabel()
+                }
+                if (!stacked) progressLabel()
+                Mark(Glyph.Arrow, s.sub, 16)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (a == b && b > 0) Mark(Glyph.Check, s.accent, 15)
-                Text("$a", color = s.ink, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic,
-                    fontSize = 18.sp)
-                Text("/$b", color = s.sub, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
-                    fontStyle = FontStyle.Italic)
-            }
-            Mark(Glyph.Arrow, s.sub, 16)
         }
     }
 }

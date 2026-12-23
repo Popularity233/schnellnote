@@ -34,11 +34,6 @@ abstract class ChecklistDao {
         }
     }
     @Transaction
-    open fun restart(snapshot:Record,next:Note) {
-        insert(snapshot.asRow())
-        save(next.asRow())
-    }
-    @Transaction
     open fun remove(key:Long,state:LocalOptions){
         removeRecords(key);removeNote(key);put(state.row())
     }
